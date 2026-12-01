@@ -16,8 +16,8 @@ Funzionano allo stesso modo con il dito e con il mouse.
 
 | Gesto | Azione |
 | --- | --- |
-| Trascina verso l'alto e rilascia | tiro: più lungo è il gesto, più forte è il tiro. Rilascia quando l'anello attorno al pallone è sul verde |
-| Inclina il gesto a destra o a sinistra | correggi la mira |
+| Trascina verso l'alto | potenza: più lungo è il gesto, più forte è il tiro. Fermati quando l'anello attorno al pallone è sul verde |
+| Rilascia | il tiro parte nella direzione della freccia sopra il pallone, che oscilla da sola da sinistra a destra. Rilascia quando passa sulla fascia verde |
 | Tasto con l'altoparlante | suono sì/no |
 
 ## Regole
@@ -26,7 +26,7 @@ Funzionano allo stesso modo con il dito e con il mouse.
 - **Cinque postazioni**, dall'angolo sinistro all'angolo destro, con un carrello da cinque palloni ciascuna. Il cronometro parte da 60 secondi.
 - **Pallone bonus**: l'ultimo pallone di ogni carrello è bicolore e vale 2 punti.
 - **In fiamme**: dopo tre canestri di fila i punti valgono doppio finché non sbagli.
-- In semifinale e in finale la fascia verde è più stretta.
+- **La freccia della mira accelera a ogni turno**: impiega 1,3 secondi per passare da un lato all'altro nel primo turno, 0,95 in semifinale e 0,7 in finale. In semifinale e in finale anche la fascia verde della potenza è un po' più stretta.
 
 ## Cosa c'è nel gioco
 

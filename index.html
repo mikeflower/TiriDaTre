@@ -135,7 +135,7 @@ body {
 }
 
 .hint {
-  position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 22px); transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 66px); transform: translateX(-50%);
   display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 999px;
   background: var(--panel); border: 1px solid var(--rule);
   font: 600 13px/1 var(--font-ui); letter-spacing: .1em; text-transform: uppercase; color: var(--chalk);
@@ -326,7 +326,7 @@ body {
   <div class="feedback" id="feedback" aria-live="polite"><div class="fb-main"></div><div class="fb-sub"></div></div>
   <div class="hint" id="hint">
     <svg viewBox="0 0 14 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20V3"/><path d="M2 8l5-5 5 5"/></svg>
-    Trascina verso l'alto e rilascia
+    Trascina su · rilascia sul verde
   </div>
   <div class="badge fire" id="badge">In fiamme · punti x2</div>
   <div class="countdown" id="countdown"></div>
@@ -339,7 +339,7 @@ body {
       <ul class="rules">
         <li>
           <span class="rule-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.3 17.7a8 8 0 1 1 11.4 0"/><path d="M12 15V7"/><path d="M9 10l3-3 3 3"/></svg></span>
-          <span><b>Trascina verso l'alto</b> e rilascia quando l'anello attorno al pallone è sul verde. Inclina il gesto per correggere la mira.</span>
+          <span><b>Trascina verso l'alto</b> finché l'anello attorno al pallone è sul verde, poi rilascia quando la <b>freccia</b>, che oscilla da sola, passa sul verde.</span>
         </li>
         <li>
           <span class="rule-ico"><span class="mini-ball"></span></span>
@@ -444,10 +444,15 @@ body {
   ].map((s) => Object.assign(s, { phi: s.deg * Math.PI / 180 }));
   // Avversari immaginari del torneo: punteggio da battere e fascia verde sempre più stretta.
   const ROUNDS = [
-    { name: 'Primo turno', next: 'Vai alla semifinale', rival: 'Tano “Fionda” Ferri', short: 'Ferri', target: 10, zone: 1 },
-    { name: 'Semifinale', next: 'Vai alla finale', rival: 'Lele “Retina” Marra', short: 'Marra', target: 15, zone: 0.86 },
-    { name: 'Finale', next: '', rival: 'Nino “Il Professore” Arco', short: 'Arco', target: 20, zone: 0.74 },
+    { name: 'Primo turno', next: 'Vai alla semifinale', rival: 'Tano “Fionda” Ferri', short: 'Ferri', target: 10, zone: 1, sweep: 1.3, aimNote: 'La freccia della mira oscilla lenta.' },
+    { name: 'Semifinale', next: 'Vai alla finale', rival: 'Lele “Retina” Marra', short: 'Marra', target: 15, zone: 0.92, sweep: 0.95, aimNote: 'Qui la freccia della mira è più veloce e la fascia verde un po’ più stretta.' },
+    { name: 'Finale', next: '', rival: 'Nino “Il Professore” Arco', short: 'Arco', target: 20, zone: 0.85, sweep: 0.7, aimNote: 'Qui la freccia della mira è velocissima.' },
   ];
+  // Mira automatica: la freccia oscilla da sola, sweep = secondi per andare da un lato all'altro.
+  const AIM_MAX_DEG = 3.0;                // deviazione massima del tiro ai bordi
+  const AIM_DEAD = 0.05;                  // piccolo aiuto al centro
+  const AIM_GOOD = 0.26;                  // fascia verde della freccia (frazione dell'escursione)
+  const AIM_SCREEN = 36 * Math.PI / 180;  // escursione disegnata sullo schermo
 
   /* ================= Helpers ================= */
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1367,6 +1372,7 @@ body {
   const resetMarks = () => { game.marks = [0, 1, 2, 3, 4].map(() => [0, 0, 0, 0, 0]); };
   resetMarks();
   const hand = { state: 'empty', t: 0, from: new T.Vector3(), target: new T.Vector3(), money: false };
+  const aim = { phase: 0, u: -1, frozen: 0, frozenT: 0 };
   let handBall = null, handGlow = null, queued = null, drag = null, clockT = 0, soundOn = true, timeScale = 1;
   const flying = [], events = [];
   const tweens = [];
@@ -1397,7 +1403,7 @@ body {
     $('introRival').textContent = R.rival;
     $('introTarget').textContent = R.target;
     $('introText').innerHTML = 'Ha chiuso il suo giro con <b>' + R.target + ' punti</b>. Fanne almeno <b>' + (R.target + 1) + '</b> per ' +
-      (game.round < 2 ? 'passare il turno.' : 'vincere il torneo.') + (R.zone < 1 ? ' Qui la fascia verde è più stretta.' : '');
+      (game.round < 2 ? 'passare il turno.' : 'vincere il torneo.') + ' ' + R.aimNote;
     Array.from($('ladder').children).forEach((li, i) => { li.classList.toggle('done', i < game.round); li.classList.toggle('now', i === game.round); });
     rig.mode = 'orbit';
     setScreen('intro');
@@ -1437,6 +1443,7 @@ body {
     flying.length = 0;
     Object.assign(game, { state: 'countdown', time: GAME_TIME, score: 0, rack: 0, ball: 0, made: 0, swish: 0, money: 0, streak: 0, lastTick: 99, endReason: '', endT: 0, ledT: 0, shown: 0, bestStreak: 0, slowT: 0, nextAction: '' });
     setZone(); Sound.setCrowd(0); timeScale = 1; view.fovKick = 0; rig.shake = 0;
+    aim.phase = 0; aim.u = -1; aim.frozenT = 0;
     bannerEl.classList.remove('on');
     resetMarks();
     racks.forEach((r) => r.balls.forEach((b) => { b.visible = true; }));
@@ -1474,16 +1481,22 @@ body {
     if (a <= 0.025) return 1.0015 + e * 0.24;
     return 1.0015 + Math.sign(e) * (0.006 + (a - 0.025) * 0.8);
   }
-  function requestShot(up, dx) {
+  function updateAim(dt, real) {
+    if (aim.frozenT > 0) aim.frozenT -= real;
     if (game.state !== 'play') return;
-    if (hand.state === 'ready') fire(up, dx);
-    else if (hand.state === 'pickup') queued = { up, dx };
+    aim.phase = (aim.phase + dt / (2 * ROUNDS[game.round].sweep)) % 1;
+    aim.u = aim.phase < 0.5 ? -1 + 4 * aim.phase : 3 - 4 * aim.phase;
   }
-  function fire(up, dx) {
+  function requestShot(up, u) {
+    if (game.state !== 'play') return;
+    if (hand.state === 'ready') fire(up, u);
+    else if (hand.state === 'pickup') queued = { up, u };
+  }
+  function fire(up, u) {
     const pRaw = 1 + (up - 0.62 * gauge.L) * (0.025 / gauge.Z);
     const p = assistPower(pRaw);
-    const a = Math.atan2(dx, up) * 180 / Math.PI;
-    const yaw = Math.sign(a) * Math.max(0, Math.abs(a) - 3) * 0.08;
+    const yaw = Math.sign(u) * Math.max(0, Math.abs(u) - AIM_DEAD) / (1 - AIM_DEAD) * AIM_MAX_DEG;
+    aim.frozen = u; aim.frozenT = 0.45;
     const from = hand.state === 'ready' ? handBall.position.clone() : holdPos(new T.Vector3());
     const pred = simulate(from, p, yaw);
     const mat = (hand.money ? matMoney : matBall).clone();
@@ -1642,14 +1655,12 @@ body {
       handBall.rotateY(dt * 6);
       if (k >= 1) {
         hand.state = 'ready';
-        if (queued) { const q = queued; queued = null; fire(q.up, q.dx); }
+        if (queued) { const q = queued; queued = null; fire(q.up, q.u); }
       }
     } else if (hand.state === 'ready') {
       const off = drag ? clamp((drag.y0 - drag.y) / gauge.L, 0, 1) : 0;
-      const side = drag ? clamp((drag.x - drag.x0) / gauge.L, -0.6, 0.6) : 0;
       _up.set(0, 1, 0).applyQuaternion(camera.quaternion);
-      _right.set(1, 0, 0).applyQuaternion(camera.quaternion);
-      handBall.position.copy(hand.target).addScaledVector(_up, 0.09 * off + Math.sin(clockT * 2.4) * 0.005).addScaledVector(_right, side * 0.06);
+      handBall.position.copy(hand.target).addScaledVector(_up, 0.09 * off + Math.sin(clockT * 2.4) * 0.005);
       handBall.rotateY(dt * (0.4 + off * 3));
     }
   }
@@ -1694,12 +1705,12 @@ body {
       // scia
       b.trailPts.unshift(b.pos.clone()); if (b.trailPts.length > TRAIL_N) b.trailPts.pop();
       const arr = b.trail.geometry.attributes.position.array, col = b.trail.geometry.attributes.color.array;
-      const fade = clamp(1.7 - b.t, 0, 1) * (b.hot ? 1 : 0.55);
+      const fade = clamp(1.7 - b.t, 0, 1) * clamp(b.t * 2.5, 0, 1) * (b.hot ? 1 : 0.45);
       const cr = b.hot ? 1 : 0.62, cg = b.hot ? 0.55 : 0.66, cb = b.hot ? 0.18 : 0.78;
       for (let s = 0; s < TRAIL_N - 1; s++) {
         const A = b.trailPts[Math.min(s, b.trailPts.length - 1)], B = b.trailPts[Math.min(s + 1, b.trailPts.length - 1)];
         const ka = 1 - s / (TRAIL_N - 1), kb = 1 - (s + 1) / (TRAIL_N - 1);
-        writeSeg(arr, s, A.x, A.y, A.z, B.x, B.y, B.z, BALL_R * 0.8 * ka, BALL_R * 0.8 * kb, cp);
+        writeSeg(arr, s, A.x, A.y, A.z, B.x, B.y, B.z, BALL_R * 0.55 * ka, BALL_R * 0.55 * kb, cp);
         const o = s * 12, ia = ka * ka * fade, ib = kb * kb * fade;
         col[o] = col[o + 3] = cr * ia; col[o + 1] = col[o + 4] = cg * ia; col[o + 2] = col[o + 5] = cb * ia;
         col[o + 6] = col[o + 9] = cr * ib; col[o + 7] = col[o + 10] = cg * ib; col[o + 8] = col[o + 11] = cb * ib;
@@ -1741,6 +1752,25 @@ body {
 
   const _proj = new T.Vector3(), _side = new T.Vector3();
   const overlay = { hoopX: 0, hoopY: 0, ballX: 0, ballY: 0, ballR: 40 };
+  function drawAimDial(cx, cy, br, u, frozen) {
+    const c = aimCtx, top = -Math.PI / 2;
+    const r0 = br + 26, r1 = r0 + 50, rArc = r1 + 10, z = AIM_GOOD * AIM_SCREEN;
+    c.lineCap = 'round';
+    c.strokeStyle = 'rgba(8,11,20,0.55)'; c.lineWidth = 10;
+    c.beginPath(); c.arc(cx, cy, rArc, top - AIM_SCREEN, top + AIM_SCREEN); c.stroke();
+    c.strokeStyle = 'rgba(241,234,219,0.35)'; c.lineWidth = 4;
+    c.beginPath(); c.arc(cx, cy, rArc, top - AIM_SCREEN, top + AIM_SCREEN); c.stroke();
+    c.strokeStyle = 'rgba(121,227,160,0.95)'; c.lineWidth = 8;
+    c.beginPath(); c.arc(cx, cy, rArc, top - z, top + z); c.stroke();
+    const a = u * AIM_SCREEN, ux = Math.sin(a), uy = -Math.cos(a), good = Math.abs(u) <= AIM_GOOD;
+    const col = good ? 'rgba(121,227,160,1)' : 'rgba(241,234,219,0.95)';
+    const sx = cx + ux * r0, sy = cy + uy * r0, ex = cx + ux * r1, ey = cy + uy * r1;
+    c.shadowColor = good ? 'rgba(121,227,160,0.8)' : 'rgba(0,0,0,0.6)'; c.shadowBlur = frozen ? 14 : 8;
+    c.strokeStyle = col; c.fillStyle = col; c.lineWidth = frozen ? 5 : 4;
+    c.beginPath(); c.moveTo(sx, sy); c.lineTo(ex, ey); c.stroke();
+    c.beginPath(); c.moveTo(ex + ux * 13, ey + uy * 13); c.lineTo(ex - uy * 8, ey + ux * 8); c.lineTo(ex + uy * 8, ey - ux * 8); c.closePath(); c.fill();
+    c.shadowBlur = 0;
+  }
   function updateOverlay() {
     const w = window.innerWidth, h = window.innerHeight;
     aimCtx.clearRect(0, 0, w, h);
@@ -1758,23 +1788,17 @@ body {
     }
     ringEl.classList.toggle('idle', showBall && hand.state === 'ready' && !drag);
     if (drag && game.state === 'play') {
-      const up = drag.y0 - drag.y, dx = drag.x - drag.x0, frac = clamp(up / gauge.L, 0, 1), mid = gauge.L * 0.62;
-      const inZone = Math.abs(up - mid) <= gauge.Z;
+      const up = drag.y0 - drag.y, frac = clamp(up / gauge.L, 0, 1), mid = gauge.L * 0.62;
       ringFill.style.strokeDasharray = (frac * 100).toFixed(2) + ' 100';
-      ringFill.classList.toggle('in', inZone);
+      ringFill.classList.toggle('in', Math.abs(up - mid) <= gauge.Z);
       ringFill.classList.toggle('over', up > mid + gauge.Z);
-      if (up > 4 && showBall) {
-        const a = Math.atan2(dx, Math.max(up, 1)), ux = Math.sin(a), uy = -Math.cos(a);
-        const r0 = overlay.ballR + 26, len = 16 + 44 * frac;
-        const sx = overlay.ballX + ux * r0, sy = overlay.ballY + uy * r0, ex = sx + ux * len, ey = sy + uy * len;
-        const col = inZone ? 'rgba(121,227,160,0.95)' : 'rgba(241,234,219,0.85)';
-        aimCtx.strokeStyle = col; aimCtx.fillStyle = col; aimCtx.lineWidth = 3; aimCtx.lineCap = 'round';
-        aimCtx.beginPath(); aimCtx.moveTo(sx, sy); aimCtx.lineTo(ex, ey); aimCtx.stroke();
-        aimCtx.beginPath(); aimCtx.moveTo(ex + ux * 10, ey + uy * 10); aimCtx.lineTo(ex - uy * 6.5, ey + ux * 6.5); aimCtx.lineTo(ex + uy * 6.5, ey - ux * 6.5); aimCtx.closePath(); aimCtx.fill();
-      }
     } else {
       ringFill.style.strokeDasharray = '0 100';
       ringFill.classList.remove('in', 'over');
+    }
+    const showFrozen = aim.frozenT > 0 && hand.state !== 'ready';
+    if (game.state === 'play' && (showFrozen || (showBall && hand.state === 'ready'))) {
+      drawAimDial(overlay.ballX, overlay.ballY, overlay.ballR, showFrozen ? aim.frozen : aim.u, showFrozen);
     }
     const by = showBall ? overlay.ballY : (1 - view.holdNdcY) / 2 * h;
     fbEl.style.left = overlay.hoopX + 'px';
@@ -1797,9 +1821,9 @@ body {
   });
   const endDrag = (e) => {
     if (!drag || e.pointerId !== drag.id) return;
-    const up = drag.y0 - drag.y, dx = drag.x - drag.x0;
+    const up = drag.y0 - drag.y;
     cancelDrag();
-    if (up >= gauge.L * 0.15) requestShot(Math.min(up, gauge.L), dx);
+    if (up >= gauge.L * 0.15) requestShot(Math.min(up, gauge.L), aim.u);
   };
   touchEl.addEventListener('pointerup', endDrag);
   touchEl.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.id) cancelDrag(); });
@@ -1843,6 +1867,7 @@ body {
     updateCamera(real);
     updateHand(dt);
     updateHandFx();
+    updateAim(dt, real);
     updateBalls(dt);
     updateNet(dt);
     updateSparks(dt);
